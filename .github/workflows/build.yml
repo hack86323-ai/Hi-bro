@@ -1,0 +1,27 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Test the Python brain
+        run: python -m unittest discover -s tests -v
+      - name: Build the app
+        run: bash gradlew assembleDebug
+      - uses: actions/upload-artifact@v6
+        with:
+          name: HiBro-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
