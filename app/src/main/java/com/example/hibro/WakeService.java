@@ -237,9 +237,14 @@ public class WakeService extends Service {
                     continue;
                 }
                 switch (event.type) {
-                    case WOKE:
+                                            case WOKE:
+                        recorder.stop(); // so it doesn't hear its own voice
+                        status = "Speaking…";
+                        say("Yes bro?");
+                        recorder.startRecording();
                         status = "Listening…";
                         beep.startTone(ToneGenerator.TONE_PROP_BEEP, 150);
+                        
                         // Throw away the audio that contains the beep.
                         recorder.read(audio, 0, audio.length);
                         recorder.read(audio, 0, audio.length);
