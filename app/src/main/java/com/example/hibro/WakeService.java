@@ -48,6 +48,11 @@ public class WakeService extends Service {
     static volatile String status = "Off";
     static volatile String lastExchange = "";
 
+    /** Answers to "is there something else" that end the conversation. */
+    private static final String DONE =
+            "(no|nope|no no|no thanks?|no thank you|no bro|nothing|nothing else|that's all|"
+            + "that is all|stop|cancel|never ?mind|go to sleep|bye)( bro)?";
+
     private volatile boolean stopRequested;
     private volatile boolean voiceReady;
     private Thread worker;
@@ -154,6 +159,8 @@ public class WakeService extends Service {
                     finishedSpeaking();
                 }
             });
+            voice.setPitch(1.15f); // a little higher and softer
+            voice.setSpeechRate(0.95f);
             voiceReady = true;
         });
     }
@@ -194,6 +201,16 @@ public class WakeService extends Service {
         return recorder;
     }
 
+    /** Beeps and starts the microphone again, ready for a command. */
+    private void startListening(AudioRecord recorder, ToneGenerator beep, short[] audio) {
+        recorder.startRecording();
+        status = "Listening…";
+        beep.startTone(ToneGenerator.TONE_PROP_BEEP, 150);
+        // Throw away the audio that contains the beep.
+        recorder.read(audio, 0, audio.length);
+        recorder.read(audio, 0, audio.length);
+    }
+
     private void listen(Model model) {
         AudioRecord recorder = null;
         ToneGenerator beep = null;
@@ -204,6 +221,7 @@ public class WakeService extends Service {
             beep = new ToneGenerator(AudioManager.STREAM_MUSIC, 80);
             short[] audio = new short[VoiceSession.SAMPLE_RATE / 10];
             status = "Sleeping. Say \"hi bro\".";
+            boolean followUp = false;
 
             while (!stopRequested) {
                 boolean paused = settings.getBoolean("screenOnly", false) && !power.isInteractive();
@@ -211,6 +229,7 @@ public class WakeService extends Service {
                     if (recorder.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
                         recorder.stop();
                         session.sleep();
+                        followUp = false;
                         wakeLock.release();
                         status = "Mic off while the screen is off.";
                     }
@@ -237,24 +256,29 @@ public class WakeService extends Service {
                     continue;
                 }
                 switch (event.type) {
-                                            case WOKE:
+                    case WOKE:
+                        followUp = false;
                         recorder.stop(); // so it doesn't hear its own voice
                         status = "Speaking…";
                         say("Yes bro?");
-                        recorder.startRecording();
-                        status = "Listening…";
-                        beep.startTone(ToneGenerator.TONE_PROP_BEEP, 150);
-                        
-                        // Throw away the audio that contains the beep.
-                        recorder.read(audio, 0, audio.length);
-                        recorder.read(audio, 0, audio.length);
+                        startListening(recorder, beep, audio);
                         break;
                     case TIMEOUT:
+                        followUp = false;
                         status = "Sleeping. Say \"hi bro\".";
                         break;
                     case COMMAND:
                         recorder.stop();
-                        answer(event.text, event.hint);
+                        if (followUp && event.text.matches(DONE)) {
+                            followUp = false;
+                            status = "Speaking…";
+                            say("Okay bro.");
+                        } else if (answer(event.text, event.hint)) {
+                            say("Is there something else to do?");
+                            session.listenAgain();
+                            followUp = true;
+                            startListening(recorder, beep, audio);
+                        }
                         break;
                 }
             }
@@ -275,7 +299,8 @@ public class WakeService extends Service {
         }
     }
 
-    private void answer(String heard, String hint) {
+    /** Returns true if the assistant should keep the conversation going. */
+    private boolean answer(String heard, String hint) {
         status = "Thinking…";
         try {
             if (!Python.isStarted()) {
@@ -295,11 +320,14 @@ public class WakeService extends Service {
             if ("shutdown".equals(result.getString("action"))) {
                 stopSelf();
                 stopRequested = true;
+                return false;
             }
+            return true;
         } catch (Exception e) {
             Log.e(TAG, "Could not answer", e);
             status = "Error: " + e.getMessage();
             say("Sorry, something went wrong.");
+            return false;
         }
     }
 

@@ -96,6 +96,11 @@ public final class VoiceSession implements AutoCloseable {
         return awake ? listenForCommand(data, length) : listenForWakeWord(data, length);
     }
 
+    /** Listen for another command without needing the wake word. */
+    public void listenAgain() {
+        wakeUp();
+    }
+
     public void sleep() {
         awake = false;
         oneBreath = false;
