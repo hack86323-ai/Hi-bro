@@ -2,6 +2,7 @@ package com.example.hibro;
 
 import org.vosk.Model;
 import org.vosk.Recognizer;
+import org.vosk.SpeakerModel;
 
 import java.io.IOException;
 import java.util.Arrays;
@@ -27,6 +28,11 @@ public final class VoiceSession implements AutoCloseable {
         public final String text;
         /** The same audio heard with only command words allowed. May contain "[unk]". */
         public final String hint;
+
+        /** Numbers describing the speaker's voice, or null if not known. */
+        public float[] voice;
+        /** How much speech they came from, in hundredths of a second. */
+        public int voiceFrames;
 
         Event(Type type, String text, String hint) {
             this.type = type;
@@ -67,6 +73,9 @@ public final class VoiceSession implements AutoCloseable {
     private static final Pattern TEXT = Pattern.compile("\"text\"\\s*:\\s*\"([^\"]*)\"");
     private static final Pattern PARTIAL = Pattern.compile("\"partial\"\\s*:\\s*\"([^\"]*)\"");
 
+    private static final Pattern SPK = Pattern.compile("\"spk\"\\s*:\\s*\\[([^\\]]*)\\]");
+    private static final Pattern SPK_FRAMES = Pattern.compile("\"spk_frames\"\\s*:\\s*(\\d+)");
+
     private final Recognizer spotter;
     private final Recognizer full;
     private final Recognizer commands;
@@ -85,9 +94,10 @@ public final class VoiceSession implements AutoCloseable {
         return json.append(']').toString();
     }
 
-    public VoiceSession(Model model) throws IOException {
+    public VoiceSession(Model model, SpeakerModel speaker) throws IOException {
         spotter = new Recognizer(model, SAMPLE_RATE, GRAMMAR);
-        full = new Recognizer(model, SAMPLE_RATE);
+        full = speaker == null ? new Recognizer(model, SAMPLE_RATE)
+                : new Recognizer(model, SAMPLE_RATE, speaker);
         commands = new Recognizer(model, SAMPLE_RATE, COMMAND_GRAMMAR);
     }
 
@@ -192,10 +202,11 @@ public final class VoiceSession implements AutoCloseable {
             hint.append(' ').append(read(TEXT, commands.getResult()));
         }
         boolean finished = full.acceptWaveForm(data, length);
-        String heard = finished ? read(TEXT, full.getResult()) : "";
+        String json = finished ? full.getResult() : "";
         if (!finished && commandLength >= COMMAND_LIMIT) {
-            heard = read(TEXT, full.getFinalResult());
+            json = full.getFinalResult();
         }
+        String heard = read(TEXT, json);
         if (!isNoise(heard)) {
             hint.append(' ').append(read(TEXT, commands.getFinalResult()));
             String second = tidy(hint);
@@ -207,7 +218,9 @@ public final class VoiceSession implements AutoCloseable {
                 }
             }
             sleep();
-            return new Event(Type.COMMAND, heard, second);
+            Event event = new Event(Type.COMMAND, heard, second);
+            addVoice(event, json);
+            return event;
         }
         boolean quiet = commandLength >= SILENCE_LIMIT
                 && isNoise(read(PARTIAL, full.getPartialResult()));
@@ -216,6 +229,21 @@ public final class VoiceSession implements AutoCloseable {
             return new Event(Type.TIMEOUT, "", "");
         }
         return null;
+    }
+
+    private static void addVoice(Event event, String json) {
+        String numbers = read(SPK, json);
+        String frames = read(SPK_FRAMES, json);
+        if (numbers.isEmpty() || frames.isEmpty()) {
+            return;
+        }
+        String[] parts = numbers.split(",");
+        float[] voice = new float[parts.length];
+        for (int i = 0; i < parts.length; i++) {
+            voice[i] = Float.parseFloat(parts[i].trim());
+        }
+        event.voice = voice;
+        event.voiceFrames = Integer.parseInt(frames);
     }
 
     // The small model often turns a cough or a click into one of these.

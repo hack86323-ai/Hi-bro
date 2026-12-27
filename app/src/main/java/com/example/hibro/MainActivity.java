@@ -55,6 +55,10 @@ public class MainActivity extends Activity {
         status = text(page, "", 18);
 
         button(page, "Turn on", view -> turnOn());
+        button(page, "Teach my voice", view -> {
+            settings.edit().putBoolean("trained", false).apply();
+            turnOn();
+        });
         button(page, "Turn off", view -> stopService(new Intent(this, WakeService.class)));
         overlayButton = button(page, "Allow opening apps (display over other apps)",
                 view -> startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
@@ -66,6 +70,13 @@ public class MainActivity extends Activity {
         screenOnly.setOnCheckedChangeListener((box, checked) ->
                 settings.edit().putBoolean("screenOnly", checked).apply());
         page.addView(screenOnly);
+
+        CheckBox onlyMe = new CheckBox(this);
+        onlyMe.setText("Only obey my voice");
+        onlyMe.setChecked(settings.getBoolean("onlyMe", true));
+        onlyMe.setOnCheckedChangeListener((box, checked) ->
+                settings.edit().putBoolean("onlyMe", checked).apply());
+        page.addView(onlyMe);
 
         text(page, "Gemini API key (optional, for general questions)", 14);
         apiKey = field(page, settings.getString("apiKey", ""), "Paste your key here",
