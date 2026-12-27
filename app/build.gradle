@@ -66,3 +66,32 @@ tasks.register("downloadVoskModel") {
 
 android.sourceSets.main.assets.srcDir(voskAssets)
 preBuild.dependsOn "downloadVoskModel"
+
+// The small speaker model, used to recognise the owner's voice.
+def spkAssets = layout.buildDirectory.dir("generated/spk-assets").get().asFile
+def spkName = "vosk-model-spk-0.4"
+def spkUrl = providers.gradleProperty("voskModelBaseUrl").get() + "/" + spkName + ".zip"
+
+tasks.register("downloadSpeakerModel") {
+    inputs.property("url", spkUrl)
+    outputs.dir(spkAssets)
+    doLast {
+        def zip = new File(temporaryDir, spkName + ".zip")
+        logger.lifecycle("Downloading speaker model " + spkUrl)
+        new URL(spkUrl).withInputStream { input ->
+            zip.withOutputStream { output -> output << input }
+        }
+        delete(spkAssets)
+        copy {
+            from zipTree(zip)
+            into new File(spkAssets, "model-spk")
+            eachFile { file ->
+                file.relativePath = new RelativePath(true, file.relativePath.segments.drop(1) as String[])
+            }
+            includeEmptyDirs = false
+        }
+    }
+}
+
+android.sourceSets.main.assets.srcDir(spkAssets)
+preBuild.dependsOn "downloadSpeakerModel"
